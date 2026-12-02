@@ -39,7 +39,13 @@ export async function buildApp(ctx: Ctx, opts: { logger?: boolean } = {}) {
       },
     },
   });
-  await app.register(cors, { origin: ctx.config.corsOrigins, credentials: false });
+  // Le launcher (origine tauri.localhost) appelle aussi l'administration en PUT, PATCH et DELETE : sans ces methodes
+  // le navigateur refuse la requete de pre-verification (par defaut seuls GET, HEAD et POST sont autorises).
+  await app.register(cors, {
+    origin: ctx.config.corsOrigins,
+    credentials: false,
+    methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'],
+  });
   await app.register(rateLimit, { global: true, max: 300, timeWindow: '1 minute' });
 
   app.setErrorHandler((err: unknown, _req, reply) => {

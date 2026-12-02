@@ -36,11 +36,13 @@ Test réel d'installation sans toucher au vrai launcher : voir `LAUNCHER_KEYRING
 
 ## Design
 
-Toute modification d'interface suit `docs/DESIGN.md` (tokens, typographie, structure, mouvement). Utiliser le skill `frontend-design`.
-Vérifier le rendu au navigateur (taille 1180x740 puis 960x600) avant de conclure.
+L'application s'appelle **Mirador**. Toute modification d'interface suit `docs/DESIGN.md` (identité, tokens clair/sombre, typographie, écrans) : le design vient du canevas de l'utilisateur et se reproduit à l'identique, sans dégradés ni ombres décoratives. Ne pas afficher une fonction qui n'existe pas (pas de fausses données). Vérifier le rendu au navigateur (1180x740, 960x600), en sombre et en clair, avant de conclure.
 
 ## Pièges appris
 
+- Windows peut réserver des plages de ports (Hyper-V/WSL) : la base de dev est sur le port **35329** (54329 était exclu et refusait de démarrer).
+- CORS : le launcher appelle l'API en PUT, PATCH et DELETE depuis l'origine `tauri.localhost` ; `@fastify/cors` n'autorise par défaut que GET, HEAD, POST (corrigé dans `app.ts`, testé).
+- Les décalages de bits `>>` sont signés en JS : utiliser `>>>` sur un hash non signé (sinon valeurs négatives).
 - Fastify refuse `content-type: application/json` avec un corps vide : un parseur tolérant est installé dans `app.ts` (les clients envoient l'en-tête sur les DELETE). Les tests via `inject` ne le détectent pas sans en-tête explicite.
 - PostgreSQL embarqué sous Windows s'initialise en WIN1252 : toujours `--encoding=UTF8` (fait dans `dev-db.ts` et les tests).
 - Les binaires de test d'un crate qui dépend de Tauri plantent sous Windows (`STATUS_ENTRYPOINT_NOT_FOUND`) : toute logique testable vit dans `launcher/installer-core` (sans Tauri).

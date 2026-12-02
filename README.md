@@ -29,7 +29,7 @@ Prérequis : Node 22+, Rust (rustup), Visual Studio Build Tools (C++), WebView2.
 ```bash
 # Backend (PostgreSQL embarqué, sans Docker)
 cd backend && npm install
-npm run dev:db            # terminal 1 : PostgreSQL sur le port 54329
+npm run dev:db            # terminal 1 : PostgreSQL sur le port 35329
 ADMIN_PSEUDO=admin ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD=motdepasse-test npm run dev   # terminal 2 : API sur :3000
 npm test                  # 15 tests d'intégration (vrai PostgreSQL)
 

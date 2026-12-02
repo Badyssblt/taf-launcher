@@ -16,7 +16,7 @@ export interface AccountRow {
   pseudo: string;
   email: string;
   password_hash: string;
-  role: 'user' | 'admin';
+  role: 'user' | 'tester' | 'admin';
   disabled: boolean;
   must_change_password: boolean;
   failed_attempts: number;

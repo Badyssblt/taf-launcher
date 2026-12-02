@@ -2,20 +2,33 @@ import { native } from './native';
 
 export const API_URL: string = import.meta.env.VITE_API_URL ?? 'https://launcher.badyssblilita.fr';
 
+export type Role = 'user' | 'tester' | 'admin';
+export type Channel = 'stable' | 'beta' | 'dev';
+export type GameStatus = 'published' | 'beta' | 'dev' | 'proto';
+export type GameMode = 'solo' | 'coop' | 'local';
+
 export interface Account {
   id: string;
   pseudo: string;
   email: string;
-  role: 'user' | 'admin';
+  role: Role;
   mustChangePassword: boolean;
 }
 export interface Release {
   version: string;
   tag: string;
+  channel: Channel;
   notes: string;
   publishedAt: string | null;
   manifestUrl: string;
   htmlUrl: string;
+  size: number;
+}
+export interface Latest {
+  stable: Release | null;
+  beta: Release | null;
+  dev: Release | null;
+  releases: Release[];
 }
 export interface Game {
   id: string;
@@ -24,11 +37,31 @@ export interface Game {
   description: string;
   iconUrl: string;
   bannerUrl: string;
-  accent: string;
   executable: string;
   launchArgs: string;
+  githubRepo: string;
   published: boolean;
-  latest: { stable: Release | null; beta: Release | null } | null;
+  isPublic: boolean;
+  genre: string;
+  engine: string;
+  status: GameStatus;
+  mode: GameMode;
+  maxPlayers: number;
+  coverBg: string;
+  coverFg: string;
+  latest: Latest | null;
+}
+
+/** Donnees d'un jeu envoyees par l'administration (creation et modification). */
+export type GameInput = Partial<
+  Pick<Game, 'name' | 'description' | 'executable' | 'launchArgs' | 'githubRepo' | 'published' | 'isPublic' | 'genre' | 'engine' | 'status' | 'mode' | 'maxPlayers' | 'coverBg' | 'coverFg' | 'iconUrl' | 'bannerUrl'>
+> & { slug?: string };
+
+export interface Member extends Account {
+  disabled: boolean;
+  createdAt: string;
+  lastLoginAt: string | null;
+  gameCount: number;
 }
 export interface NewsItem {
   id: string;
@@ -143,4 +176,20 @@ export const api = {
   games: () => request<Game[]>('GET', '/api/games'),
   news: () => request<NewsItem[]>('GET', '/api/news'),
   ticket: (slug: string) => request<Ticket>('POST', `/api/games/${encodeURIComponent(slug)}/ticket`),
+
+  // ---- Administration (role admin) ----
+  admin: {
+    games: () => request<Game[]>('GET', '/api/admin/games'),
+    createGame: (g: GameInput) => request<Game>('POST', '/api/admin/games', g),
+    updateGame: (id: string, g: GameInput) => request<Game>('PATCH', `/api/admin/games/${id}`, g),
+    deleteGame: (id: string) => request<void>('DELETE', `/api/admin/games/${id}`),
+    gameAccess: (id: string) => request<{ accountIds: string[] }>('GET', `/api/admin/games/${id}/access`),
+    setGameAccess: (id: string, accountIds: string[]) => request<{ ok: boolean }>('PUT', `/api/admin/games/${id}/access`, { accountIds }),
+    members: () => request<Member[]>('GET', '/api/admin/accounts'),
+    createMember: (m: { pseudo: string; email: string; role: Role }) =>
+      request<Member & { temporaryPassword: string }>('POST', '/api/admin/accounts', m),
+    updateMember: (id: string, m: { role?: Role; disabled?: boolean; generatePassword?: boolean }) =>
+      request<Member & { temporaryPassword?: string }>('PATCH', `/api/admin/accounts/${id}`, m),
+    deleteMember: (id: string) => request<void>('DELETE', `/api/admin/accounts/${id}`),
+  },
 };

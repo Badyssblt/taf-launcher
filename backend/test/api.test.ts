@@ -12,7 +12,7 @@ import { loadKeys } from '../src/crypto.js';
 import { createPool, migrate, type Db } from '../src/db.js';
 import { GithubReleases } from '../src/github.js';
 
-const PORT = 54000 + Math.floor(Math.random() * 900);
+const PORT = 40000 + Math.floor(Math.random() * 19000);
 const dir = mkdtempSync(join(tmpdir(), 'taf-pg-'));
 let pg: EmbeddedPostgres;
 let db: Db;
@@ -24,8 +24,9 @@ const fakeFetch = (async (url: string | URL | Request) => {
   assert.match(String(url), /api\.github\.com\/repos\/acme\/demo\/releases/);
   return new Response(
     JSON.stringify([
-      { tag_name: 'v2.0.0-beta', draft: false, prerelease: true, body: 'beta', published_at: null, html_url: 'x', assets: [{ name: 'manifest.json', browser_download_url: 'https://gh/beta/manifest.json' }] },
-      { tag_name: 'v1.4.0', draft: false, prerelease: false, body: 'stable', published_at: null, html_url: 'x', assets: [{ name: 'manifest.json', browser_download_url: 'https://gh/1.4.0/manifest.json' }] },
+      { tag_name: 'v2.1.0-d3', draft: false, prerelease: false, body: 'dev', published_at: null, html_url: 'x', assets: [{ name: 'manifest.json', size: 900, browser_download_url: 'https://gh/dev/manifest.json' }] },
+      { tag_name: 'v2.0.0-beta', draft: false, prerelease: true, body: 'beta', published_at: null, html_url: 'x', assets: [{ name: 'manifest.json', size: 900, browser_download_url: 'https://gh/beta/manifest.json' }] },
+      { tag_name: 'v1.4.0', draft: false, prerelease: false, body: 'stable', published_at: null, html_url: 'x', assets: [{ name: 'manifest.json', size: 900, browser_download_url: 'https://gh/1.4.0/manifest.json' }, { name: 'demo-1.4.0.part001', size: 1000, browser_download_url: 'https://gh/1.4.0/p1' }, { name: 'demo-1.4.0.part002', size: 500, browser_download_url: 'https://gh/1.4.0/p2' }] },
       { tag_name: 'v1.3.0', draft: false, prerelease: false, body: 'old', published_at: null, html_url: 'x', assets: [] },
     ]),
     { status: 200 },
@@ -177,7 +178,51 @@ describe('backend', () => {
     assert.equal(visible.json.length, 1);
     assert.equal(visible.json[0].latest.stable.version, '1.4.0');
     assert.equal(visible.json[0].latest.stable.manifestUrl, 'https://gh/1.4.0/manifest.json');
-    assert.equal(visible.json[0].latest.beta.version, '2.0.0-beta');
+    assert.equal(visible.json[0].latest.stable.size, 1500, 'taille = somme des archives');
+    // Un ami (role user) ne voit que le canal stable.
+    assert.equal(visible.json[0].latest.beta, null);
+    assert.equal(visible.json[0].latest.dev, null);
+    assert.deepEqual(visible.json[0].latest.releases.map((r: any) => r.version), ['1.4.0']);
+  });
+
+  it('un testeur voit aussi les canaux beta et dev, avec l historique des builds', async () => {
+    const made = await call('POST', '/api/admin/accounts', { token: adminToken, body: { pseudo: 'Tess', email: 'tess@example.com', role: 'tester', password: 'tester-pass-1' } });
+    assert.equal(made.status, 201);
+    assert.equal(made.json.role, 'tester');
+    await app.inject({ method: 'PUT', url: `/api/admin/games/${gameId}/access`, headers: { authorization: `Bearer ${adminToken}` }, payload: { accountIds: [userId, made.json.id] } });
+    const login = await call('POST', '/api/auth/login', { body: { login: 'tess', password: 'tester-pass-1' } });
+    const games = await call('GET', '/api/games', { token: login.json.accessToken });
+    const latest = games.json[0].latest;
+    assert.equal(latest.stable.version, '1.4.0');
+    assert.equal(latest.beta.version, '2.0.0-beta');
+    assert.equal(latest.beta.channel, 'beta');
+    assert.equal(latest.dev.version, '2.1.0-d3');
+    assert.equal(latest.dev.channel, 'dev');
+    assert.deepEqual(latest.releases.map((r: any) => r.channel), ['dev', 'beta', 'stable']);
+  });
+
+  it('enregistre la fiche d un jeu (genre, moteur, statut, mode, jaquette) et valide les valeurs', async () => {
+    const created = await call('POST', '/api/admin/games', {
+      token: adminToken,
+      body: { slug: 'fiche', name: 'Fiche', genre: 'Roguelite', engine: 'Godot', status: 'dev', mode: 'coop', maxPlayers: 4, coverBg: '#4E3829', coverFg: '#E6BD93' },
+    });
+    assert.equal(created.status, 201);
+    assert.deepEqual(
+      [created.json.genre, created.json.engine, created.json.status, created.json.mode, created.json.maxPlayers, created.json.coverBg],
+      ['Roguelite', 'Godot', 'dev', 'coop', 4, '#4E3829'],
+    );
+    assert.equal((await call('PATCH', `/api/admin/games/${created.json.id}`, { token: adminToken, body: { status: 'inconnu' } })).status, 400);
+    assert.equal((await call('PATCH', `/api/admin/games/${created.json.id}`, { token: adminToken, body: { maxPlayers: 0 } })).status, 400);
+    assert.equal((await call('PATCH', `/api/admin/games/${created.json.id}`, { token: adminToken, body: { coverBg: 'rouge' } })).status, 400);
+    await call('DELETE', `/api/admin/games/${created.json.id}`, { token: adminToken });
+  });
+
+  it('compte les jeux accessibles de chaque membre', async () => {
+    const list = await call('GET', '/api/admin/accounts', { token: adminToken });
+    const by = Object.fromEntries(list.json.map((a: any) => [a.pseudo, a.gameCount]));
+    assert.equal(by['Alice'], 1);
+    assert.equal(by['Tess'], 1);
+    assert.ok(by['root'] >= 1, 'un admin voit tous les jeux');
   });
 
   it('delivre un ticket verifiable avec la cle publique, propre a ce jeu', async () => {
@@ -231,8 +276,7 @@ describe('backend', () => {
   });
 
   it('accepte un content-type JSON sans corps (DELETE, POST sans donnees), comme le font les clients', async () => {
-    const admin = await call('POST', '/api/auth/login', { body: { login: 'root', password: 'rootpassword1' } });
-    const auth = { authorization: `Bearer ${admin.json.accessToken}`, 'content-type': 'application/json' };
+    const auth = { authorization: `Bearer ${adminToken}`, 'content-type': 'application/json' };
     const made = await app.inject({ method: 'POST', url: '/api/admin/news', headers: auth, payload: { title: 'a supprimer' } });
     assert.equal(made.statusCode, 201);
     const del = await app.inject({ method: 'DELETE', url: `/api/admin/news/${made.json().id}`, headers: auth });
@@ -241,6 +285,17 @@ describe('backend', () => {
     assert.equal(ticket.statusCode, 200);
     const bad = await app.inject({ method: 'POST', url: '/api/auth/logout', headers: auth, payload: '{pas du json' });
     assert.equal(bad.statusCode, 400);
+  });
+
+  it('autorise les methodes PUT, PATCH et DELETE depuis le launcher (CORS), et refuse une autre origine', async () => {
+    for (const method of ['PUT', 'PATCH', 'DELETE']) {
+      const pre = await app.inject({ method: 'OPTIONS', url: '/api/admin/games/x/access', headers: { origin: 'http://tauri.localhost', 'access-control-request-method': method, 'access-control-request-headers': 'authorization,content-type' } });
+      assert.equal(pre.statusCode, 204, method);
+      assert.match(String(pre.headers['access-control-allow-methods']), new RegExp(method));
+      assert.equal(pre.headers['access-control-allow-origin'], 'http://tauri.localhost');
+    }
+    const other = await app.inject({ method: 'OPTIONS', url: '/api/games', headers: { origin: 'https://evil.example.com', 'access-control-request-method': 'GET' } });
+    assert.notEqual(other.headers['access-control-allow-origin'], 'https://evil.example.com');
   });
 
   it('expose la cle publique et le JWKS', async () => {

@@ -1,12 +1,12 @@
 :root {
-  --bg: #0b0d12;
-  --panel: #12151c;
-  --panel-2: #181c25;
-  --border: #242a36;
-  --text: #e8ebf2;
-  --muted: #8b93a7;
-  --accent: #f59e0b;
-  --accent-ink: #1a1203;
+  --bg: #0e0f11;
+  --panel: #16181b;
+  --panel-2: #1e2125;
+  --border: #2a2e33;
+  --text: #ecedee;
+  --muted: #a6abb2;
+  --accent: #c8f05a;
+  --accent-ink: #141a00;
   --danger: #ef4444;
   --ok: #22c55e;
   --radius: 10px;

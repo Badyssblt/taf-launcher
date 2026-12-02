@@ -1,24 +1,22 @@
-import { useEffect, useRef } from 'react';
-import { DownloadsBar } from './components/DownloadsBar';
+import { useEffect } from 'react';
 import { Sidebar } from './components/Sidebar';
 import { TitleBar } from './components/TitleBar';
 import { Toast } from './components/Toast';
 import { UpdateGate } from './components/UpdateGate';
-import { readableInk } from './lib/color';
 import { onGameExited, onInstallProgress } from './lib/native';
+import { AdminConsole } from './pages/AdminConsole';
 import { ChangePassword, Login } from './pages/Auth';
+import { Builds, Downloads } from './pages/BuildsAndDownloads';
+import { GameForm } from './pages/GameForm';
 import { GamePage } from './pages/GamePage';
-import { Home } from './pages/Home';
+import { Library } from './pages/Library';
 import { Settings } from './pages/Settings';
 import { useStore } from './store';
-
-const DEFAULT_ACCENT = '#8ab4ff';
 
 export default function App() {
   const phase = useStore((s) => s.phase);
   const page = useStore((s) => s.page);
-  const games = useStore((s) => s.games);
-  const mainRef = useRef<HTMLElement>(null);
+  const isAdmin = useStore((s) => s.account?.role === 'admin');
 
   useEffect(() => {
     // Un seul abonnement aux evenements du coeur Rust pour toute la vie de l'application.
@@ -29,18 +27,6 @@ export default function App() {
     return () => void unlisten.then((fns) => fns.forEach((f) => f()));
   }, []);
 
-  // Toute l'interface prend la couleur du jeu affiche (fondu gere par le CSS).
-  useEffect(() => {
-    const accent = games.find((g) => g.slug === page)?.accent ?? DEFAULT_ACCENT;
-    const root = document.documentElement.style;
-    root.setProperty('--accent', accent);
-    root.setProperty('--accent-ink', readableInk(accent));
-  }, [page, games]);
-
-  useEffect(() => {
-    mainRef.current?.scrollTo({ top: 0 });
-  }, [page]);
-
   // Demarrage de session, puis actualisation periodique du catalogue (nouvelles versions, actualites).
   useEffect(() => {
     void useStore.getState().boot();
@@ -50,32 +36,37 @@ export default function App() {
     return () => clearInterval(t);
   }, []);
 
+  // Les pages d'administration sont reservees aux admins, meme si on y arrive par un lien.
+  const adminPage = page.startsWith('admin');
+  const route = adminPage && !isAdmin ? 'library' : page;
+
+  let body: React.ReactNode;
+  if (route.startsWith('game/')) body = <GamePage slug={route.slice(5)} />;
+  else if (route === 'admin') body = <AdminConsole />;
+  else if (route === 'admin/new') body = <GameForm />;
+  else if (route.startsWith('admin/edit/')) body = <GameForm key={route} id={route.slice('admin/edit/'.length)} />;
+  else body = null;
+
+  const withSidebar = body === null;
+
   return (
     <UpdateGate>
-      <div className="flex h-full flex-col bg-side">
+      <div className="flex h-full flex-col bg-bg">
         <TitleBar />
-        {phase === 'boot' && <div className="grid flex-1 place-items-center bg-bg text-[13px] text-muted">Chargement</div>}
-        {phase === 'login' && (
-          <div className="flex min-h-0 flex-1 bg-bg">
-            <Login />
-          </div>
-        )}
-        {phase === 'password' && (
-          <div className="flex min-h-0 flex-1 bg-bg">
-            <ChangePassword />
-          </div>
-        )}
-        {phase === 'ready' && (
-          <>
+        {phase === 'boot' && <div className="grid flex-1 place-items-center text-[13px] text-fg-3">Chargement</div>}
+        {phase === 'login' && <Login />}
+        {phase === 'password' && <ChangePassword />}
+        {phase === 'ready' &&
+          (withSidebar ? (
             <div className="flex min-h-0 flex-1">
               <Sidebar />
-              <main ref={mainRef} className="min-w-0 flex-1 overflow-y-auto rounded-tl-[12px] bg-bg">
-                {page === 'home' ? <Home /> : page === 'settings' ? <Settings /> : <GamePage slug={page} />}
+              <main className="flex min-w-0 flex-1 flex-col bg-bg">
+                {route === 'builds' ? <Builds /> : route === 'downloads' ? <Downloads /> : route === 'settings' ? <Settings /> : <Library />}
               </main>
             </div>
-            <DownloadsBar />
-          </>
-        )}
+          ) : (
+            <main className="flex min-h-0 flex-1 flex-col bg-bg">{body}</main>
+          ))}
         <Toast />
       </div>
     </UpdateGate>

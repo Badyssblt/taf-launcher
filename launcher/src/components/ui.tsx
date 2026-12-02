@@ -1,77 +1,90 @@
 import { Loader2 } from 'lucide-react';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
-import type { Game } from '../lib/api';
-import { readableInk } from '../lib/color';
+import type { GameStatus } from '../lib/api';
+import { statusLabel } from '../store';
 
-type Variant = 'primary' | 'secondary' | 'ghost' | 'danger';
-const variants: Record<Variant, string> = {
-  primary: 'bg-accent text-accent-ink font-semibold hover:brightness-110',
-  secondary: 'bg-raise-2 text-fg hover:bg-[#404045]',
-  ghost: 'text-muted hover:text-fg hover:bg-raise',
-  danger: 'text-danger hover:bg-danger/10',
-};
-const sizes = {
-  sm: 'h-7 px-2.5 text-[13px] gap-1.5',
-  md: 'h-9 px-4 gap-2',
-  lg: 'h-11 px-7 text-[15px] gap-2.5',
-};
+type Variant = 'primary' | 'secondary' | 'danger' | 'running';
 
 export function Button({
   variant = 'secondary',
-  size = 'md',
+  size,
   loading,
   className = '',
   children,
   ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: keyof typeof sizes; loading?: boolean }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: 'sm' | 'lg'; loading?: boolean }) {
+  const v = { primary: 'btn-primary', secondary: 'btn-secondary', danger: 'btn-danger', running: 'btn-running' }[variant];
   return (
-    <button
-      {...rest}
-      disabled={rest.disabled || loading}
-      className={`inline-flex shrink-0 cursor-pointer items-center justify-center rounded-md font-medium transition-[background-color,filter,transform] duration-100 ease-out active:scale-[0.97] disabled:pointer-events-none disabled:opacity-45 ${sizes[size]} ${variants[variant]} ${className}`}
-    >
-      {loading && <Loader2 className="size-4 animate-spin" />}
+    <button type="button" {...rest} disabled={rest.disabled || loading} className={`btn ${v} ${size ?? ''} ${className}`}>
+      {loading && <Loader2 size={16} className="animate-spin" />}
       {children}
     </button>
   );
 }
 
-export function Field({ label, children }: { label: string; children: ReactNode }) {
+export function IconButton({ label, className = '', children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
   return (
-    <label className="grid gap-1.5 text-[13px] text-muted">
-      {label}
+    <button type="button" aria-label={label} title={label} {...rest} className={`icon-btn ${className}`}>
       {children}
-    </label>
+    </button>
   );
 }
 
-export const inputClass =
-  'h-10 w-full rounded-md border border-line bg-raise px-3 text-sm text-fg placeholder:text-faint transition-colors focus:border-accent focus:outline-none focus-visible:outline-none';
-
-/** Icone du jeu ; sans image, une tuile teintee a la couleur du jeu avec son initiale. */
-export function GameIcon({ game, size = 36 }: { game: Pick<Game, 'name' | 'iconUrl' | 'accent'>; size?: number }) {
-  const box = { width: size, height: size, borderRadius: Math.round(size * 0.2) };
-  if (game.iconUrl) return <img src={game.iconUrl} alt="" style={box} className="shrink-0 bg-raise object-cover" draggable={false} />;
+export function Switch({ checked, onChange, labelledBy, label }: { checked: boolean; onChange: (v: boolean) => void; labelledBy?: string; label?: string }) {
   return (
-    <div
-      style={{ ...box, fontSize: size * 0.46, background: game.accent, color: readableInk(game.accent) }}
-      className="grid shrink-0 place-items-center font-[family-name:var(--font-display)] font-bold"
-    >
-      {game.name.slice(0, 1).toUpperCase()}
+    <button type="button" role="switch" className="switch" aria-checked={checked} aria-labelledby={labelledBy} aria-label={label} onClick={() => onChange(!checked)}>
+      <span />
+    </button>
+  );
+}
+
+export function Segmented<T extends string>({
+  value,
+  options,
+  onChange,
+  label,
+  className = '',
+}: {
+  value: T;
+  options: { value: T; label: ReactNode; sub?: ReactNode; disabled?: boolean }[];
+  onChange: (v: T) => void;
+  label: string;
+  className?: string;
+}) {
+  return (
+    <div role="group" aria-label={label} className={`seg ${className}`} style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          aria-pressed={o.value === value}
+          disabled={o.disabled}
+          onClick={() => onChange(o.value)}
+          className="flex min-h-9 flex-col items-center justify-center gap-px px-2 py-1.5 text-[13px] font-semibold"
+        >
+          {o.label}
+          {o.sub !== undefined && <span className="mono text-[11px] font-normal text-fg-3">{o.sub}</span>}
+        </button>
+      ))}
     </div>
+  );
+}
+
+export function StatusDot({ status }: { status: GameStatus }) {
+  return (
+    <span className="status" data-s={status}>
+      {statusLabel[status]}
+    </span>
   );
 }
 
 export function ProgressBar({ value, indeterminate }: { value: number; indeterminate?: boolean }) {
   return (
-    <div className="relative h-[3px] w-full overflow-hidden rounded-full bg-raise-2">
+    <div className="relative h-1 w-full overflow-hidden rounded-sm bg-surface-2">
       {indeterminate ? (
-        <div className="absolute inset-y-0 left-0 w-2/5 animate-slide rounded-full bg-accent" />
+        <div className="animate-slide absolute inset-y-0 left-0 w-2/5 rounded-sm bg-accent-text" />
       ) : (
-        <div
-          className="h-full rounded-full bg-accent transition-[width] duration-200 ease-linear"
-          style={{ width: `${Math.min(100, Math.max(0, value * 100))}%` }}
-        />
+        <div className="h-full bg-accent-text transition-[width] duration-200 ease-linear" style={{ width: `${Math.min(100, Math.max(0, value * 100))}%` }} />
       )}
     </div>
   );
@@ -84,7 +97,7 @@ export function Notes({ text }: { text: string }) {
   const flush = () => {
     if (!list.length) return;
     out.push(
-      <ul key={out.length} className="ml-4 list-disc space-y-1 marker:text-faint">
+      <ul key={out.length} className="m-0 flex list-disc flex-col gap-1 pl-[18px]">
         {list.map((l, i) => (
           <li key={i}>{l}</li>
         ))}
@@ -98,38 +111,38 @@ export function Notes({ text }: { text: string }) {
     if (/^[-*]\s+/.test(line)) list.push(line.replace(/^[-*]\s+/, ''));
     else {
       flush();
-      if (/^#{1,6}\s+/.test(line)) out.push(<h4 key={out.length} className="pt-1 font-semibold text-fg">{line.replace(/^#{1,6}\s+/, '')}</h4>);
-      else if (line) out.push(<p key={out.length}>{line}</p>);
+      if (/^#{1,6}\s+/.test(line)) out.push(<h4 key={out.length} className="m-0 pt-1 text-[13px] font-semibold text-fg">{line.replace(/^#{1,6}\s+/, '')}</h4>);
+      else if (line) out.push(<p key={out.length} className="m-0">{line}</p>);
     }
   }
   flush();
-  return <div className="max-w-[68ch] space-y-2.5 text-sm leading-relaxed text-muted">{out}</div>;
+  return <div className="flex max-w-[68ch] flex-col gap-1.5 text-[13px] text-fg-2">{out}</div>;
 }
 
-/** Section a plat : un titre, son contenu, aucun cadre. */
-export function Section({ title, children }: { title: string; children: ReactNode }) {
+export function Field({ label, hint, children, htmlFor }: { label: string; hint?: ReactNode; children: ReactNode; htmlFor?: string }) {
   return (
-    <section className="[&+&]:mt-9 [&+&]:border-t [&+&]:border-line [&+&]:pt-7">
-      <h2 className="mb-3 text-[17px] font-semibold">{title}</h2>
+    <div className="flex flex-col gap-1.5">
+      <label className="lbl" htmlFor={htmlFor}>
+        {label}
+      </label>
       {children}
-    </section>
+      {hint && <span className="hint">{hint}</span>}
+    </div>
   );
 }
 
-/** Actualites en chronologie : la date a gauche, le contenu a droite. */
-export function Timeline({ items }: { items: { id: string; date: string; title: string; body: string; tag?: ReactNode }[] }) {
+export const Panel = ({ children, className = '', as: Tag = 'section' }: { children: ReactNode; className?: string; as?: 'section' | 'div' | 'aside' }) => (
+  <Tag className={`panel ${className}`}>{children}</Tag>
+);
+
+export function Avatar({ name, size = 32, color, presence }: { name: string; size?: number; color?: string; presence?: 'game' | 'online' | 'away' | 'offline' }) {
+  const palette = ['#5B4BC4', '#1F7A6B', '#B4532A', '#3D6FB8', '#8A4F7D', '#55595F', '#7A6A1F'];
+  let h = 0;
+  for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return (
-    <ol className="divide-y divide-line">
-      {items.map((n) => (
-        <li key={n.id} className="grid grid-cols-[76px_minmax(0,1fr)] gap-4 py-4 first:pt-1 last:pb-0">
-          <time className="pt-0.5 text-[13px] tabular-nums text-faint">{n.date}</time>
-          <div className="min-w-0">
-            <h3 className="font-[family-name:var(--font-sans)] text-[15px] font-medium tracking-normal">{n.title}</h3>
-            {n.tag && <div className="mt-0.5 text-[13px]">{n.tag}</div>}
-            {n.body && <p className="mt-1.5 max-w-[68ch] whitespace-pre-line text-sm leading-relaxed text-muted">{n.body}</p>}
-          </div>
-        </li>
-      ))}
-    </ol>
+    <span aria-hidden="true" className="av" style={{ width: size, height: size, fontSize: Math.round(size * 0.38), background: color ?? palette[h % palette.length] }}>
+      {name.slice(0, 1).toUpperCase()}
+      {presence && <span className="presence" data-p={presence} />}
+    </span>
   );
 }

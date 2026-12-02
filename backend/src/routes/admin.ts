@@ -14,12 +14,12 @@ const createAccount = z.object({
   pseudo,
   email,
   password: password.optional(),
-  role: z.enum(['user', 'admin']).default('user'),
+  role: z.enum(['user', 'tester', 'admin']).default('user'),
 });
 const patchAccount = z.object({
   pseudo: pseudo.optional(),
   email: email.optional(),
-  role: z.enum(['user', 'admin']).optional(),
+  role: z.enum(['user', 'tester', 'admin']).optional(),
   disabled: z.boolean().optional(),
   // Reinitialise le mot de passe (l'utilisateur devra le changer a la connexion).
   password: password.optional(),
@@ -40,6 +40,13 @@ const gameFields = {
   isPublic: z.boolean(),
   published: z.boolean(),
   sortOrder: z.number().int().min(-1000).max(1000),
+  genre: z.string().max(80),
+  engine: z.string().max(40),
+  status: z.enum(['published', 'beta', 'dev', 'proto']),
+  mode: z.enum(['solo', 'coop', 'local']),
+  maxPlayers: z.number().int().min(1).max(64),
+  coverBg: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  coverFg: z.string().regex(/^#[0-9a-fA-F]{6}$/),
 };
 const createGame = z.object(gameFields).partial().required({ slug: true, name: true });
 const patchGame = z.object(gameFields).partial();
@@ -63,6 +70,13 @@ const colMap: Record<string, string> = {
   isPublic: 'is_public',
   published: 'published',
   sortOrder: 'sort_order',
+  genre: 'genre',
+  engine: 'engine',
+  status: 'status',
+  mode: 'mode',
+  maxPlayers: 'max_players',
+  coverBg: 'cover_bg',
+  coverFg: 'cover_fg',
 };
 
 function buildSet(values: Record<string, unknown>, map: Record<string, string>, startAt = 2) {
@@ -82,8 +96,16 @@ export async function adminRoutes(app: FastifyInstance, ctx: Ctx) {
 
   // ---------- Comptes ----------
   app.get('/api/admin/accounts', opts, async () => {
-    const { rows } = await ctx.db.query<AccountRow>('select * from accounts order by created_at desc');
-    return rows.map(accountDto);
+    const { rows } = await ctx.db.query<AccountRow & { game_count: string }>(
+      `select a.*,
+         (select count(*) from games g
+           where a.role = 'admin'
+              or (g.published and (g.is_public or exists (select 1 from game_access x where x.game_id = g.id and x.account_id = a.id)))
+         ) as game_count
+       from accounts a order by a.created_at desc`,
+    );
+    // gameCount : nombre de jeux auxquels le membre a acces (un admin voit tout).
+    return rows.map((r) => ({ ...accountDto(r), gameCount: Number(r.game_count) }));
   });
 
   app.post('/api/admin/accounts', opts, async (req, reply) => {

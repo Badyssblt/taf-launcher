@@ -66,4 +66,21 @@ export const migrations: { id: string; sql: string }[] = [
       create index news_created_idx on news (created_at desc);
     `,
   },
+  {
+    id: '002_mirador',
+    sql: `
+      -- Fiche de jeu : genre, moteur, statut, mode multijoueur, jaquette generee.
+      alter table games add column genre text not null default '';
+      alter table games add column engine text not null default '';
+      alter table games add column status text not null default 'published' check (status in ('published', 'beta', 'dev', 'proto'));
+      alter table games add column mode text not null default 'solo' check (mode in ('solo', 'coop', 'local'));
+      alter table games add column max_players integer not null default 1 check (max_players between 1 and 64);
+      alter table games add column cover_bg text not null default '#1E1B3A';
+      alter table games add column cover_fg text not null default '#B4A8FF';
+
+      -- Roles : user (ami, canal stable), tester (canaux beta et dev), admin.
+      alter table accounts drop constraint accounts_role_check;
+      alter table accounts add constraint accounts_role_check check (role in ('user', 'tester', 'admin'));
+    `,
+  },
 ];

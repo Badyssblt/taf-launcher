@@ -3,6 +3,7 @@ import { relaunch } from '@tauri-apps/plugin-process';
 import { useEffect, useState, type ReactNode } from 'react';
 import { formatBytes } from '../lib/format';
 import { inTauri } from '../lib/native';
+import { MiradorMark } from './Logo';
 import { ProgressBar } from './ui';
 
 type Gate = { kind: 'checking' } | { kind: 'updating'; version: string; done: number; total: number } | { kind: 'ready' };
@@ -46,20 +47,20 @@ export function UpdateGate({ children }: { children: ReactNode }) {
   return (
     <div className="grid h-full place-items-center bg-bg">
       <div className="w-64">
-        <div className="mb-5 flex items-center gap-2.5">
-          <span className="size-3 rounded-[3px] bg-accent" />
-          <span className="font-[family-name:var(--font-display)] text-lg font-semibold">Launcher</span>
+        <div className="mb-5 flex items-center gap-3">
+          <MiradorMark size={36} />
+          <span className="font-display text-xl font-semibold">Mirador</span>
         </div>
         {gate.kind === 'checking' ? (
           <>
-            <p className="mb-3 text-[13px] text-muted">Recherche de mises à jour</p>
+            <p className="mb-3 text-[13px] text-fg-2">Recherche de mises à jour</p>
             <ProgressBar value={0} indeterminate />
           </>
         ) : (
           <>
-            <p className="mb-3 text-[13px] text-muted">
+            <p className="mb-3 text-[13px] text-fg-2">
               Mise à jour {gate.version}
-              {gate.total > 0 && <span className="tabular-nums"> — {formatBytes(gate.done)} / {formatBytes(gate.total)}</span>}
+              {gate.total > 0 && <span className="mono text-xs"> — {formatBytes(gate.done)} / {formatBytes(gate.total)}</span>}
             </p>
             <ProgressBar value={gate.total ? gate.done / gate.total : 0} indeterminate={!gate.total} />
           </>

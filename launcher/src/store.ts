@@ -1,32 +1,51 @@
 import { create } from 'zustand';
-import { ApiError, api, setOnSessionLost, type Account, type Game, type NewsItem, type Release } from './lib/api';
+import { ApiError, api, setOnSessionLost, type Account, type Channel, type Game, type NewsItem, type Release } from './lib/api';
 import { native, type InstallProgress } from './lib/native';
+import { applyTheme, loadTheme, type Theme } from './lib/theme';
 
-export type Channel = 'stable' | 'beta';
-export type Page = 'home' | 'settings' | string;
+export type Filter = 'all' | 'multi' | 'published' | 'beta' | 'dev' | 'proto';
+export type Sort = 'recent' | 'name' | 'build' | 'playtime';
+export type GameTab = 'overview' | 'notes' | 'builds' | 'settings';
+/** library | builds | downloads | settings | admin | admin/new | admin/edit/<id> | game/<slug> */
+export type Page = string;
 
 const ls = {
-  get(key: string): string | null {
+  get<T>(key: string, fallback: T): T {
     try {
-      return localStorage.getItem(key);
+      const raw = localStorage.getItem(key);
+      return raw === null ? fallback : (JSON.parse(raw) as T);
     } catch {
-      return null;
+      return fallback;
     }
   },
-  set(key: string, value: string) {
+  set(key: string, value: unknown) {
     try {
-      localStorage.setItem(key, value);
+      localStorage.setItem(key, JSON.stringify(value));
     } catch {
-      /* stockage indisponible : on garde la valeur en memoire seulement */
+      /* stockage indisponible : la valeur reste en memoire */
     }
   },
 };
 
-export function releaseFor(game: Game, channel: Channel): Release | null {
-  const l = game.latest;
-  if (!l) return null;
-  return channel === 'beta' ? (l.beta ?? l.stable) : (l.stable ?? l.beta);
+export interface Playtime {
+  seconds: number;
+  sessions: number;
+  last: number | null;
 }
+
+export const releaseFor = (game: Game, channel: Channel): Release | null => game.latest?.[channel] ?? null;
+
+/** Canal choisi pour un jeu : celui memorise s'il existe encore, sinon le premier canal qui a un build. */
+export function channelFor(game: Game, prefs: Record<string, Channel>): Channel {
+  const pref = prefs[game.slug];
+  if (pref && releaseFor(game, pref)) return pref;
+  return (['stable', 'beta', 'dev'] as const).find((c) => releaseFor(game, c)) ?? 'stable';
+}
+
+export const modeLabel = (g: Pick<Game, 'mode' | 'maxPlayers'>) =>
+  g.mode === 'solo' ? 'Solo' : g.mode === 'coop' ? `Coop 1–${g.maxPlayers}` : `Local 2–${Math.max(2, g.maxPlayers)}`;
+
+export const statusLabel: Record<Game['status'], string> = { published: 'Publié', beta: 'Bêta', dev: 'En dev', proto: 'Prototype' };
 
 interface Toast {
   id: number;
@@ -43,8 +62,17 @@ interface State {
   progress: Record<string, InstallProgress>;
   running: Record<string, boolean>;
   libraryDir: string;
-  channels: Record<string, Channel>;
+  theme: Theme;
   page: Page;
+  gameTab: GameTab;
+  selected: string;
+  filter: Filter;
+  query: string;
+  sort: Sort;
+  favorites: Record<string, boolean>;
+  channels: Record<string, Channel>;
+  extraArgs: Record<string, string>;
+  playtime: Record<string, Playtime>;
   toast: Toast | null;
 
   boot: () => Promise<void>;
@@ -54,11 +82,21 @@ interface State {
   refreshCatalog: () => Promise<void>;
   refreshInstalled: () => Promise<void>;
   go: (page: Page) => void;
+  openGame: (slug: string, tab?: GameTab) => void;
+  setGameTab: (tab: GameTab) => void;
+  select: (slug: string) => void;
+  setFilter: (f: Filter) => void;
+  setQuery: (q: string) => void;
+  setSort: (s: Sort) => void;
+  setTheme: (t: Theme) => void;
+  toggleFavorite: (slug: string) => void;
   setChannel: (slug: string, channel: Channel) => void;
+  setExtraArgs: (slug: string, args: string) => void;
   setLibraryDir: (dir: string) => Promise<void>;
-  install: (slug: string, verify?: boolean) => Promise<void>;
+  install: (slug: string, release?: Release, verify?: boolean) => Promise<void>;
   cancel: (slug: string) => Promise<void>;
   play: (slug: string) => Promise<void>;
+  stop: (slug: string) => Promise<void>;
   uninstall: (slug: string) => Promise<void>;
   setProgress: (p: InstallProgress) => void;
   setRunning: (slug: string, running: boolean) => void;
@@ -66,7 +104,11 @@ interface State {
 }
 
 let toastSeq = 0;
+const startedAt: Record<string, number> = {};
 const msg = (e: unknown) => (e instanceof ApiError ? e.message : typeof e === 'string' ? e : e instanceof Error ? e.message : 'Erreur inconnue');
+
+const initialTheme = loadTheme();
+applyTheme(initialTheme);
 
 export const useStore = create<State>((set, get) => ({
   phase: 'boot',
@@ -76,9 +118,18 @@ export const useStore = create<State>((set, get) => ({
   installed: {},
   progress: {},
   running: {},
-  libraryDir: ls.get('libraryDir') ?? '',
-  channels: JSON.parse(ls.get('channels') ?? '{}') as Record<string, Channel>,
-  page: 'home',
+  libraryDir: ls.get<string>('libraryDir', ''),
+  theme: initialTheme,
+  page: 'library',
+  gameTab: 'overview',
+  selected: '',
+  filter: 'all',
+  query: '',
+  sort: ls.get<Sort>('sort', 'recent'),
+  favorites: ls.get<Record<string, boolean>>('favorites', {}),
+  channels: ls.get<Record<string, Channel>>('channels', {}),
+  extraArgs: ls.get<Record<string, string>>('extraArgs', {}),
+  playtime: ls.get<Record<string, Playtime>>('playtime', {}),
   toast: null,
 
   notify(text, kind = 'info') {
@@ -90,10 +141,7 @@ export const useStore = create<State>((set, get) => ({
   async boot() {
     setOnSessionLost(() => set({ phase: 'login', account: null }));
     try {
-      if (!get().libraryDir) {
-        const dir = await native.defaultLibraryDir();
-        set({ libraryDir: dir });
-      }
+      if (!get().libraryDir) set({ libraryDir: await native.defaultLibraryDir() });
       const account = await api.resume();
       if (!account) return set({ phase: 'login' });
       set({ account, phase: account.mustChangePassword ? 'password' : 'ready' });
@@ -106,7 +154,7 @@ export const useStore = create<State>((set, get) => ({
 
   async login(login, password) {
     const account = await api.login(login, password);
-    set({ account, phase: account.mustChangePassword ? 'password' : 'ready', page: 'home' });
+    set({ account, phase: account.mustChangePassword ? 'password' : 'ready', page: 'library' });
     if (!account.mustChangePassword) await Promise.all([get().refreshCatalog(), get().refreshInstalled()]);
   },
 
@@ -118,15 +166,15 @@ export const useStore = create<State>((set, get) => ({
 
   async logout() {
     await api.logout();
-    set({ account: null, phase: 'login', games: [], news: [], page: 'home' });
+    set({ account: null, phase: 'login', games: [], news: [], page: 'library', selected: '' });
   },
 
   async refreshCatalog() {
     try {
       const [games, news] = await Promise.all([api.games(), api.news()]);
-      set({ games, news });
-      const { page } = get();
-      if (page !== 'home' && page !== 'settings' && !games.some((g) => g.slug === page)) set({ page: 'home' });
+      const { selected, page } = get();
+      set({ games, news, selected: games.some((g) => g.slug === selected) ? selected : (games[0]?.slug ?? '') });
+      if (page.startsWith('game/') && !games.some((g) => g.slug === page.slice(5))) set({ page: 'library' });
     } catch (e) {
       get().notify(msg(e), 'error');
     }
@@ -140,11 +188,34 @@ export const useStore = create<State>((set, get) => ({
   },
 
   go: (page) => set({ page }),
+  openGame: (slug, tab = 'overview') => set({ page: `game/${slug}`, gameTab: tab, selected: slug }),
+  setGameTab: (gameTab) => set({ gameTab }),
+  select: (selected) => set({ selected }),
+  setFilter: (filter) => set({ filter }),
+  setQuery: (query) => set({ query }),
+  setSort(sort) {
+    set({ sort });
+    ls.set('sort', sort);
+  },
+  setTheme(theme) {
+    applyTheme(theme);
+    set({ theme });
+  },
 
+  toggleFavorite(slug) {
+    const favorites = { ...get().favorites, [slug]: !get().favorites[slug] };
+    set({ favorites });
+    ls.set('favorites', favorites);
+  },
   setChannel(slug, channel) {
     const channels = { ...get().channels, [slug]: channel };
     set({ channels });
-    ls.set('channels', JSON.stringify(channels));
+    ls.set('channels', channels);
+  },
+  setExtraArgs(slug, args) {
+    const extraArgs = { ...get().extraArgs, [slug]: args };
+    set({ extraArgs });
+    ls.set('extraArgs', extraArgs);
   },
 
   async setLibraryDir(dir) {
@@ -153,16 +224,16 @@ export const useStore = create<State>((set, get) => ({
     await get().refreshInstalled();
   },
 
-  async install(slug, verify = false) {
+  async install(slug, release, verify = false) {
     const { games, channels, libraryDir, progress } = get();
     const game = games.find((g) => g.slug === slug);
-    const release = game ? releaseFor(game, channels[slug] ?? 'stable') : null;
-    if (!game || !release) return get().notify('Aucune version disponible', 'error');
+    const target = release ?? (game ? releaseFor(game, channelFor(game, channels)) : null);
+    if (!game || !target) return get().notify('Aucune version disponible', 'error');
     if (progress[slug]) return;
     set({ progress: { ...progress, [slug]: { slug, phase: 'checking', done: 0, total: 0, speed: 0, file: '' } } });
     try {
-      await native.installGame(slug, release.manifestUrl, libraryDir, verify);
-      get().notify(`${game.name} est à jour`);
+      await native.installGame(slug, target.manifestUrl, libraryDir, verify);
+      get().notify(`${game.name} ${target.version} est installé`);
     } catch (e) {
       const text = msg(e);
       if (text !== 'Annulé') get().notify(text, 'error');
@@ -178,13 +249,23 @@ export const useStore = create<State>((set, get) => ({
   },
 
   async play(slug) {
-    const { games, libraryDir } = get();
+    const { games, libraryDir, extraArgs } = get();
     const game = games.find((g) => g.slug === slug);
     if (!game) return;
     try {
       const t = await api.ticket(slug);
-      await native.launchGame(slug, libraryDir, game.executable, t.args);
+      const extra = (extraArgs[slug] ?? '').split(/\s+/).filter(Boolean);
+      await native.launchGame(slug, libraryDir, game.executable, [...t.args, ...extra]);
+      startedAt[slug] = Date.now();
       set({ running: { ...get().running, [slug]: true } });
+    } catch (e) {
+      get().notify(msg(e), 'error');
+    }
+  },
+
+  async stop(slug) {
+    try {
+      await native.stopGame(slug);
     } catch (e) {
       get().notify(msg(e), 'error');
     }
@@ -206,5 +287,15 @@ export const useStore = create<State>((set, get) => ({
     if (get().progress[p.slug]) set({ progress: { ...get().progress, [p.slug]: p } });
   },
 
-  setRunning: (slug, running) => set({ running: { ...get().running, [slug]: running } }),
+  setRunning(slug, running) {
+    set({ running: { ...get().running, [slug]: running } });
+    if (running || startedAt[slug] === undefined) return;
+    // Fin de session : on cumule la duree jouee (stockee sur cet appareil).
+    const seconds = Math.round((Date.now() - startedAt[slug]!) / 1000);
+    delete startedAt[slug];
+    const prev = get().playtime[slug] ?? { seconds: 0, sessions: 0, last: null };
+    const playtime = { ...get().playtime, [slug]: { seconds: prev.seconds + seconds, sessions: prev.sessions + 1, last: Date.now() } };
+    set({ playtime });
+    ls.set('playtime', playtime);
+  },
 }));

@@ -1,17 +1,19 @@
+import { AlertCircle } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { Button, Field, inputClass } from '../components/ui';
+import { MiradorMark } from '../components/Logo';
+import { Button, Field } from '../components/ui';
 import { useStore } from '../store';
 
 function AuthShell({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
   return (
-    <div className="grid flex-1 place-items-center overflow-y-auto px-6">
-      <div className="w-full max-w-[320px]">
-        <div className="mb-8 flex items-center gap-2.5">
-          <span className="size-3 rounded-[3px] bg-accent" />
-          <span className="font-[family-name:var(--font-display)] text-[17px] font-semibold">Launcher</span>
+    <div className="grid flex-1 place-items-center overflow-y-auto bg-bg px-6">
+      <div className="w-full max-w-[340px]">
+        <div className="mb-8 flex items-center gap-3">
+          <MiradorMark size={40} />
+          <span className="font-display text-[22px] font-semibold tracking-[-0.005em]">Mirador</span>
         </div>
-        <h1 className="text-[28px] font-bold leading-tight tracking-tight">{title}</h1>
-        {hint && <p className="mt-2 text-[14px] text-muted">{hint}</p>}
+        <h1 className="text-[28px] font-bold leading-tight tracking-[-0.02em]">{title}</h1>
+        {hint && <p className="mt-2 text-[14px] text-fg-2">{hint}</p>}
         <div className="mt-7">{children}</div>
       </div>
     </div>
@@ -36,7 +38,13 @@ function useSubmit(fn: () => Promise<void>) {
   return { error, loading, onSubmit };
 }
 
-const Error_ = ({ text }: { text: string }) => (text ? <p role="alert" className="text-[13px] text-danger">{text}</p> : null);
+const ErrorLine = ({ text, id }: { text: string; id: string }) =>
+  text ? (
+    <span id={id} role="alert" className="err">
+      <AlertCircle size={14} strokeWidth={1.75} aria-hidden="true" />
+      {text}
+    </span>
+  ) : null;
 
 export function Login() {
   const login = useStore((s) => s.login);
@@ -45,15 +53,15 @@ export function Login() {
   const { error, loading, onSubmit } = useSubmit(() => login(id.trim(), pw));
   return (
     <AuthShell title="Connexion" hint="Les comptes sont créés par un administrateur.">
-      <form onSubmit={onSubmit} className="grid gap-4">
-        <Field label="Pseudo ou e-mail">
-          <input className={inputClass} value={id} onChange={(e) => setId(e.target.value)} autoFocus autoComplete="username" required />
+      <form onSubmit={onSubmit} className="flex flex-col gap-4">
+        <Field label="Pseudo ou e-mail" htmlFor="login">
+          <input id="login" className="field" value={id} onChange={(e) => setId(e.target.value)} autoFocus autoComplete="username" required aria-invalid={!!error} aria-describedby={error ? 'login-err' : undefined} />
         </Field>
-        <Field label="Mot de passe">
-          <input className={inputClass} type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" required />
+        <Field label="Mot de passe" htmlFor="mdp">
+          <input id="mdp" className="field" type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" required aria-invalid={!!error} />
         </Field>
-        <Error_ text={error} />
-        <Button type="submit" variant="primary" size="lg" loading={loading} className="mt-1 w-full">
+        <ErrorLine id="login-err" text={error} />
+        <Button type="submit" variant="primary" loading={loading} className="mt-1 h-11 w-full">
           Se connecter
         </Button>
       </form>
@@ -72,22 +80,22 @@ export function ChangePassword() {
     await changePassword(cur, next);
   });
   return (
-    <AuthShell title="Nouveau mot de passe" hint="Remplace le mot de passe temporaire par le tien.">
-      <form onSubmit={onSubmit} className="grid gap-4">
-        <Field label="Mot de passe actuel">
-          <input className={inputClass} type="password" value={cur} onChange={(e) => setCur(e.target.value)} autoFocus autoComplete="current-password" required />
+    <AuthShell title="Nouveau mot de passe" hint="Remplacez le mot de passe temporaire par le vôtre.">
+      <form onSubmit={onSubmit} className="flex flex-col gap-4">
+        <Field label="Mot de passe actuel" htmlFor="actuel">
+          <input id="actuel" className="field" type="password" value={cur} onChange={(e) => setCur(e.target.value)} autoFocus autoComplete="current-password" required />
         </Field>
-        <Field label="Nouveau mot de passe">
-          <input className={inputClass} type="password" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" required />
+        <Field label="Nouveau mot de passe" htmlFor="nouveau" hint="8 caractères minimum.">
+          <input id="nouveau" className="field" type="password" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" required />
         </Field>
-        <Field label="Confirmation">
-          <input className={inputClass} type="password" value={again} onChange={(e) => setAgain(e.target.value)} autoComplete="new-password" required />
+        <Field label="Confirmation" htmlFor="confirmation">
+          <input id="confirmation" className="field" type="password" value={again} onChange={(e) => setAgain(e.target.value)} autoComplete="new-password" required />
         </Field>
-        <Error_ text={error} />
-        <Button type="submit" variant="primary" size="lg" loading={loading} className="mt-1 w-full">
-          Enregistrer
+        <ErrorLine id="pw-err" text={error} />
+        <Button type="submit" variant="primary" loading={loading} className="mt-1 h-11 w-full">
+          Enregistrer le mot de passe
         </Button>
-        <Button type="button" variant="ghost" onClick={logout} className="w-full">
+        <Button onClick={logout} className="w-full border-0 bg-transparent text-fg-2">
           Se déconnecter
         </Button>
       </form>

@@ -1,25 +1,18 @@
-import { AnimatePresence, motion } from 'framer-motion';
+import { AlertCircle, Check } from 'lucide-react';
 import { useStore } from '../store';
 
 export function Toast() {
   const toast = useStore((s) => s.toast);
+  if (!toast) return null;
   return (
     <div className="pointer-events-none fixed bottom-5 right-5 z-50">
-      <AnimatePresence>
-        {toast && (
-          <motion.div
-            key={toast.id}
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0 }}
-            transition={{ type: 'spring', stiffness: 500, damping: 38 }}
-            className="flex max-w-sm items-start gap-3 rounded-lg border border-line bg-raise-2 px-4 py-3 text-[14px]"
-          >
-            <span className={`mt-[7px] size-2 shrink-0 rounded-full ${toast.kind === 'error' ? 'bg-danger' : 'bg-ok'}`} />
-            {toast.text}
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <div
+        role={toast.kind === 'error' ? 'alert' : 'status'}
+        className={`flex max-w-sm items-start gap-2.5 rounded-[10px] border px-4 py-3 text-[14px] ${toast.kind === 'error' ? 'border-[var(--danger-border)]' : 'border-banner-line'} bg-surface`}
+      >
+        {toast.kind === 'error' ? <AlertCircle size={16} strokeWidth={1.75} className="mt-0.5 shrink-0 text-danger" /> : <Check size={16} strokeWidth={1.75} className="mt-0.5 shrink-0 text-accent-text" />}
+        {toast.text}
+      </div>
     </div>
   );
 }

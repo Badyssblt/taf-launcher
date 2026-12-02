@@ -27,6 +27,7 @@ export const native = {
   cancelInstall: (slug: string) => call<void>('cancel_install', { slug }),
   launchGame: (slug: string, libraryDir: string, executable: string, args: string[]) =>
     call<void>('launch_game', { slug, libraryDir, executable, args }),
+  stopGame: (slug: string) => call<void>('stop_game', { slug }),
   uninstallGame: (slug: string, libraryDir: string) => call<void>('uninstall_game', { slug, libraryDir }),
   openFolder: (slug: string, libraryDir: string) => call<void>('open_folder', { slug, libraryDir }),
   tokenSave: (token: string) => (inTauri ? call<void>('token_save', { token }) : Promise.resolve(void localStorage.setItem('dev-refresh', token))),

@@ -1,203 +1,288 @@
-import { AnimatePresence, motion } from 'framer-motion';
-import { Download, FolderOpen, MoreHorizontal, Play, RefreshCw, ShieldCheck, Square, Trash2 } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Button, GameIcon, Notes, Section, Timeline } from '../components/ui';
-import { formatDate, formatShortDate } from '../lib/format';
+import { Download, FolderOpen, Pencil, Play, RefreshCw, ShieldCheck, Square, Trash2, Users } from 'lucide-react';
+import { useState } from 'react';
+import { Banner } from '../components/Cover';
+import { PageHeader } from '../components/PageHeader';
+import { Button, IconButton, Notes, Panel, StatusDot } from '../components/ui';
+import { formatBytes, formatDate, formatLast, formatPlaytime } from '../lib/format';
+import { channelLabel, useGameState } from '../lib/gameState';
 import { native } from '../lib/native';
-import { releaseFor, useStore, type Channel } from '../store';
+import { modeLabel, useStore, type GameTab } from '../store';
+import type { Channel, Release } from '../lib/api';
+import { gameCode } from '../components/Cover';
+
+const TABS: { key: GameTab; label: string }[] = [
+  { key: 'overview', label: 'Aperçu' },
+  { key: 'notes', label: 'Notes de version' },
+  { key: 'builds', label: 'Builds' },
+  { key: 'settings', label: 'Paramètres' },
+];
 
 export function GamePage({ slug }: { slug: string }) {
   const s = useStore();
-  const game = s.games.find((g) => g.slug === slug);
-  const [menu, setMenu] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const close = (e: MouseEvent) => {
-      if (!menuRef.current?.contains(e.target as Node)) {
-        setMenu(false);
-        setConfirmDelete(false);
-      }
-    };
-    document.addEventListener('mousedown', close);
-    return () => document.removeEventListener('mousedown', close);
-  }, []);
-
-  if (!game) return null;
-  const channel: Channel = s.channels[slug] ?? 'stable';
-  const release = releaseFor(game, channel);
-  const installedVersion = s.installed[slug];
-  const isInstalled = installedVersion !== undefined;
-  const hasUpdate = isInstalled && release !== null && release.version !== installedVersion;
-  const busy = s.progress[slug] !== undefined;
-  const running = s.running[slug] === true;
-  const hasBeta = game.latest?.beta != null;
-  const gameNews = s.news.filter((n) => n.gameSlug === slug);
-
-  let action: ReactNode;
-  if (busy) {
-    action = (
-      <Button size="lg" onClick={() => s.cancel(slug)}>
-        <Square className="size-3.5 fill-current" /> Annuler
-      </Button>
-    );
-  } else if (running) {
-    action = (
-      <Button size="lg" disabled>
-        En cours
-      </Button>
-    );
-  } else if (!isInstalled) {
-    action = (
-      <Button size="lg" variant="primary" disabled={!release} onClick={() => s.install(slug)}>
-        <Download className="size-[18px]" /> {release ? 'Installer' : 'Bientôt disponible'}
-      </Button>
-    );
-  } else if (hasUpdate) {
-    action = (
-      <Button size="lg" variant="primary" onClick={() => s.install(slug)}>
-        <RefreshCw className="size-[18px]" /> Mettre à jour
-      </Button>
-    );
-  } else {
-    action = (
-      <Button size="lg" variant="primary" onClick={() => s.play(slug)}>
-        <Play className="size-[18px] fill-current" /> Jouer
-      </Button>
-    );
-  }
-
-  const status = busy
-    ? 'Installation en cours'
-    : running
-      ? 'Le jeu est lancé'
-      : hasUpdate && release
-        ? `Version ${release.version} disponible, installée : ${installedVersion}`
-        : isInstalled
-          ? `Version ${installedVersion} installée`
-          : release
-            ? `Version ${release.version}`
-            : 'Aucune version publiée';
+  const st = useGameState(slug);
+  if (!st) return null;
+  const { game, channel, release, installedVersion, primary } = st;
+  const PrimaryIcon = primary.kind === 'install' ? Download : primary.kind === 'update' ? RefreshCw : primary.kind === 'stop' || primary.kind === 'cancel' ? Square : Play;
+  const isAdmin = s.account?.role === 'admin';
+  const code = gameCode(game.name);
 
   return (
-    <div className="min-h-full">
-      <header className="relative border-b border-line bg-raise px-10 pb-7 pt-9">
-        {game.bannerUrl && <img src={game.bannerUrl} alt="" className="pointer-events-none absolute inset-0 size-full object-cover opacity-[0.12]" draggable={false} />}
-        <div className="relative flex items-center gap-5">
-          <GameIcon game={game} size={72} />
-          <div className="min-w-0">
-            <h1 className="truncate text-[40px] font-bold leading-none tracking-tight">{game.name}</h1>
-            {!game.published && <div className="mt-2 text-[13px] text-muted">Brouillon, visible par les administrateurs seulement</div>}
-          </div>
-        </div>
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <PageHeader back="library" crumbs={[{ label: 'Bibliothèque', to: 'library' }, { label: game.name }]} />
 
-        <div className="relative mt-7 flex items-center gap-4">
-          {action}
-          <div className="relative" ref={menuRef}>
-            <Button size="lg" className="!px-3" onClick={() => setMenu((v) => !v)} aria-label="Options" aria-expanded={menu}>
-              <MoreHorizontal className="size-5" />
-            </Button>
-            <AnimatePresence>
-              {menu && (
-                <motion.div
-                  initial={{ opacity: 0, y: -4, scale: 0.98 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, transition: { duration: 0.08 } }}
-                  transition={{ type: 'spring', stiffness: 600, damping: 40 }}
-                  className="absolute left-0 top-full z-20 mt-2 w-60 origin-top-left rounded-[10px] border border-line bg-raise-2 p-1.5"
-                >
-                  {hasBeta && (
-                    <div className="mb-1 flex gap-1 rounded-md bg-side p-1">
-                      {(['stable', 'beta'] as const).map((c) => (
-                        <button
-                          key={c}
-                          onClick={() => s.setChannel(slug, c)}
-                          className={`h-7 flex-1 cursor-pointer rounded text-[13px] font-medium transition-colors ${channel === c ? 'bg-raise-2 text-fg' : 'text-muted hover:text-fg'}`}
-                        >
-                          {c === 'stable' ? 'Stable' : 'Bêta'}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  <MenuItem icon={<ShieldCheck className="size-4" />} disabled={!isInstalled || busy || !release} onClick={() => { setMenu(false); s.install(slug, true); }}>
-                    Vérifier les fichiers
-                  </MenuItem>
-                  <MenuItem icon={<FolderOpen className="size-4" />} disabled={!isInstalled} onClick={() => { setMenu(false); native.openFolder(slug, s.libraryDir).catch((e) => s.notify(String(e), 'error')); }}>
-                    Ouvrir le dossier
-                  </MenuItem>
-                  <MenuItem
-                    icon={<Trash2 className="size-4" />}
-                    danger
-                    disabled={!isInstalled || busy || running}
-                    onClick={() => {
-                      if (!confirmDelete) return setConfirmDelete(true);
-                      setMenu(false);
-                      setConfirmDelete(false);
-                      s.uninstall(slug);
-                    }}
-                  >
-                    {confirmDelete ? 'Confirmer la désinstallation' : 'Désinstaller'}
-                  </MenuItem>
-                </motion.div>
+      <div className="relative h-[300px] shrink-0 overflow-hidden border-b border-line">
+        <Banner game={game} label={`${code} · ${(game.engine || 'JEU').toUpperCase()}${installedVersion ? ` · BUILD ${installedVersion}` : ''}`} />
+      </div>
+
+      <div className="mx-auto w-full max-w-[1376px] px-8 pb-16">
+        <div className="flex flex-wrap items-end justify-between gap-6 pb-2 pt-7">
+          <div className="flex min-w-0 flex-[1_1_420px] flex-col gap-2.5">
+            <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-[13px] text-fg-2">
+              <span className="text-fg"><StatusDot status={game.status} /></span>
+              {game.genre && <span>{game.genre}</span>}
+              <span className="inline-flex items-center gap-1.5">
+                <Users size={14} strokeWidth={1.75} />
+                {modeLabel(game)}
+              </span>
+            </div>
+            <h1 className="text-[56px] font-semibold leading-none tracking-[-0.02em]">{game.name}</h1>
+            {game.description && <p className="m-0 max-w-[620px] whitespace-pre-line text-[15px] text-fg-2">{game.description}</p>}
+          </div>
+
+          <div className="flex min-w-[300px] flex-col gap-2.5">
+            <div className="flex gap-2">
+              <Button size="lg" variant={primary.kind === 'stop' ? 'running' : primary.kind === 'cancel' ? 'secondary' : 'primary'} disabled={primary.disabled} onClick={primary.run} className="flex-1">
+                <PrimaryIcon size={16} fill={primary.kind === 'play' || primary.kind === 'stop' || primary.kind === 'cancel' ? 'currentColor' : 'none'} strokeWidth={1.75} />
+                {primary.label}
+              </Button>
+              {isAdmin && (
+                <IconButton label="Gérer ce jeu (admin)" onClick={() => s.go(`admin/edit/${game.id}`)} style={{ width: 52, height: 52, borderRadius: 12 }}>
+                  <Pencil size={18} strokeWidth={1.75} />
+                </IconButton>
               )}
-            </AnimatePresence>
+            </div>
+            <div className="flex items-center justify-between gap-3 text-[13px]">
+              <label htmlFor="canal" className="inline-flex items-center gap-2 text-fg-3">Canal</label>
+              <select id="canal" value={channel} onChange={(e) => s.setChannel(slug, e.target.value as Channel)} className="h-8 flex-1 rounded-lg border border-line bg-surface px-2 text-[13px]">
+                {(['stable', 'beta', 'dev'] as const).map((c) => {
+                  const r = game.latest?.[c] ?? null;
+                  return (
+                    <option key={c} value={c} disabled={!r}>
+                      {channelLabel[c]} · {r ? r.version : 'aucun build'}
+                    </option>
+                  );
+                })}
+              </select>
+              <span aria-live="polite" className="text-fg-3">{st.hint.startsWith('Canal') ? '' : st.hint}</span>
+            </div>
           </div>
-          <span className="text-[13px] tabular-nums text-muted">
-            {status}
-            {channel === 'beta' && ' · bêta'}
-          </span>
-        </div>
-      </header>
-
-      <div className="grid gap-12 px-10 pb-12 pt-6 lg:grid-cols-[minmax(0,1fr)_240px]">
-        <div className="min-w-0">
-          {game.description && (
-            <Section title="À propos">
-              <p className="max-w-[68ch] whitespace-pre-line text-sm leading-relaxed text-muted">{game.description}</p>
-            </Section>
-          )}
-          {release?.notes && (
-            <Section title={`Version ${release.version}`}>
-              <Notes text={release.notes} />
-            </Section>
-          )}
-          {gameNews.length > 0 && (
-            <Section title="Actualités">
-              <Timeline items={gameNews.map((n) => ({ id: n.id, date: formatShortDate(n.createdAt), title: n.title, body: n.body }))} />
-            </Section>
-          )}
         </div>
 
-        <dl className="h-fit text-[13px]">
-          <Row label="Installée" value={installedVersion ?? 'Non'} />
-          <Row label="Dernière version" value={release?.version ?? '—'} />
-          {release?.publishedAt && <Row label="Publiée le" value={formatDate(release.publishedAt)} />}
-          <Row label="Canal" value={channel === 'beta' ? 'Bêta' : 'Stable'} />
-        </dl>
+        <div role="tablist" aria-label="Sections du jeu" className="mt-6 flex flex-wrap gap-x-7 gap-y-1 border-b border-line">
+          {TABS.map((t) => (
+            <button key={t.key} type="button" role="tab" id={`tab-${t.key}`} aria-selected={s.gameTab === t.key} aria-controls="panneau" className="tab" onClick={() => s.setGameTab(t.key)}>
+              {t.label}
+              {t.key === 'builds' && (game.latest?.releases.length ?? 0) > 0 && <span className="count">{game.latest!.releases.length}</span>}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap gap-8 pt-7">
+          <div id="panneau" role="tabpanel" aria-labelledby={`tab-${s.gameTab}`} className="flex min-w-0 flex-[999_1_640px] flex-col gap-7">
+            {s.gameTab === 'overview' && <Overview slug={slug} />}
+            {s.gameTab === 'notes' && <NotesTab slug={slug} />}
+            {s.gameTab === 'builds' && <BuildsTab slug={slug} />}
+            {s.gameTab === 'settings' && <SettingsTab slug={slug} />}
+          </div>
+
+          <aside aria-label="Informations" className="flex min-w-0 flex-[1_1_320px] flex-col gap-5">
+            <Panel className="px-5 py-[18px]">
+              <h2 className="h3 mb-2 !text-[15px]">Informations</h2>
+              <dl className="m-0 text-[13px]">
+                {([
+                  ['Moteur', game.engine || '—'],
+                  ['Genre', game.genre || '—'],
+                  ['Canal', channelLabel[channel]],
+                  ['Build installé', installedVersion ?? 'Non installé', true],
+                  ['Taille', release && release.size > 0 ? formatBytes(release.size) : '—'],
+                  ['Joueurs', game.mode === 'solo' ? 'Solo' : `1 à ${game.maxPlayers}, ${game.mode === 'coop' ? 'en ligne' : 'sur le même écran'}`],
+                  ['Dernière session', formatLast(s.playtime[slug]?.last)],
+                ] as [string, string, boolean?][]).map(([k, v, mono]) => (
+                  <div key={k} className="row-line flex justify-between gap-3 py-[9px]">
+                    <dt className="text-fg-3">{k}</dt>
+                    <dd className={`m-0 text-right ${mono ? 'mono text-xs' : ''}`}>{v}</dd>
+                  </div>
+                ))}
+              </dl>
+            </Panel>
+          </aside>
+        </div>
       </div>
     </div>
   );
 }
 
-function Row({ label, value }: { label: string; value: string }) {
+function Overview({ slug }: { slug: string }) {
+  const s = useStore();
+  const st = useGameState(slug)!;
+  const pt = s.playtime[slug];
+  const latest = st.game.latest?.releases[0];
   return (
-    <div className="flex items-baseline justify-between gap-3 border-b border-line py-2.5 first:pt-0">
-      <dt className="text-muted">{label}</dt>
-      <dd className="truncate font-medium tabular-nums">{value}</dd>
+    <>
+      <section aria-labelledby="stats-t" className="flex flex-col gap-3.5">
+        <h2 id="stats-t" className="h3">Votre progression</h2>
+        <dl className="m-0 grid gap-3" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
+          {[
+            ['Temps de jeu', pt ? formatPlaytime(pt.seconds) : '0 min'],
+            ['Sessions', String(pt?.sessions ?? 0)],
+            ['Dernière session', formatLast(pt?.last)],
+          ].map(([k, v]) => (
+            <Panel key={k} as="div" className="!rounded-xl p-4">
+              <dt className="text-xs text-fg-3">{k}</dt>
+              <dd className="m-0 mt-1 font-display text-[26px] font-semibold">{v}</dd>
+            </Panel>
+          ))}
+        </dl>
+        <p className="m-0 text-xs text-fg-3">Temps de jeu comptabilisé sur cet appareil.</p>
+      </section>
+
+      {latest && (
+        <section aria-labelledby="dernier-t" className="flex flex-col gap-3.5">
+          <h2 id="dernier-t" className="h3">Dernière version</h2>
+          <Panel className="px-6 py-5">
+            <div className="flex flex-wrap items-baseline gap-3">
+              <span className="mono font-medium">{latest.version}</span>
+              <span className="text-[13px] text-fg-3">{formatDate(latest.publishedAt)} · {channelLabel[latest.channel]}</span>
+            </div>
+            <div className="mt-2.5">{latest.notes.trim() ? <Notes text={latest.notes} /> : <span className="text-[13px] text-fg-3">Pas de notes pour cette version.</span>}</div>
+          </Panel>
+        </section>
+      )}
+    </>
+  );
+}
+
+function NotesTab({ slug }: { slug: string }) {
+  const s = useStore();
+  const st = useGameState(slug)!;
+  const releases = st.game.latest?.releases ?? [];
+  if (releases.length === 0) return <Panel className="p-8 text-center text-fg-2">Aucune version publiée pour ce jeu.</Panel>;
+  return (
+    <ol className="m-0 flex list-none flex-col gap-4 p-0">
+      {releases.map((r) => (
+        <li key={r.tag} className="panel px-6 py-5">
+          <div className="flex flex-wrap items-baseline gap-3">
+            <span className="mono font-medium">{r.version}</span>
+            <span className="text-[13px] text-fg-3">
+              {formatDate(r.publishedAt)} · {channelLabel[r.channel]}
+              {s.installed[slug] === r.version ? ' · installé' : ''}
+            </span>
+          </div>
+          <div className="mt-2.5">{r.notes.trim() ? <Notes text={r.notes} /> : <span className="text-[13px] text-fg-3">Pas de notes pour cette version.</span>}</div>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+export function BuildRow({ slug, r, latestOfChannel }: { slug: string; r: Release; latestOfChannel: boolean }) {
+  const s = useStore();
+  const installed = s.installed[slug];
+  const isActive = installed === r.version;
+  const busy = s.progress[slug] !== undefined;
+  const upgrade = installed !== undefined && !isActive && latestOfChannel;
+  return (
+    <tr>
+      <td className="mono">{r.version}</td>
+      <td>{channelLabel[r.channel]}</td>
+      <td className="text-fg-2">{formatDate(r.publishedAt)}</td>
+      <td className="text-fg-2">{r.size > 0 ? formatBytes(r.size) : '—'}</td>
+      <td className={upgrade ? 'font-medium text-accent-text' : isActive ? '' : 'text-fg-3'}>{isActive ? 'Installé · actif' : upgrade ? 'Mise à jour' : 'Non installé'}</td>
+      <td className="text-right">
+        {isActive ? (
+          <Button size="sm" disabled={busy || s.running[slug]} onClick={() => void s.uninstall(slug)}>Désinstaller</Button>
+        ) : (
+          <Button size="sm" variant={upgrade ? 'primary' : 'secondary'} disabled={busy} onClick={() => void s.install(slug, r)}>
+            {upgrade ? 'Mettre à jour' : installed !== undefined ? 'Passer à cette version' : 'Installer'}
+          </Button>
+        )}
+      </td>
+    </tr>
+  );
+}
+
+function BuildsTab({ slug }: { slug: string }) {
+  const st = useGameState(slug)!;
+  const releases = st.game.latest?.releases ?? [];
+  if (releases.length === 0) return <Panel className="p-8 text-center text-fg-2">Aucun build publié pour ce jeu.</Panel>;
+  const firstOf = (c: Channel) => releases.find((r) => r.channel === c)?.tag;
+  return (
+    <div className="panel overflow-x-auto">
+      <table>
+        <caption className="sr-only">Builds disponibles pour {st.game.name}</caption>
+        <thead>
+          <tr>
+            {['Version', 'Canal', 'Date', 'Taille', 'État'].map((h) => (
+              <th key={h} scope="col">{h}</th>
+            ))}
+            <th scope="col"><span className="sr-only">Action</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {releases.map((r) => (
+            <BuildRow key={r.tag} slug={slug} r={r} latestOfChannel={firstOf(r.channel) === r.tag} />
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
 
-function MenuItem({ icon, children, onClick, disabled, danger }: { icon: ReactNode; children: ReactNode; onClick: () => void; disabled?: boolean; danger?: boolean }) {
+function SettingsTab({ slug }: { slug: string }) {
+  const s = useStore();
+  const st = useGameState(slug)!;
+  const [confirm, setConfirm] = useState(false);
+  const dir = `${s.libraryDir}\\${slug}`;
+  const row = 'row-line flex items-center gap-4 py-3.5';
   return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      className={`flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] transition-colors disabled:pointer-events-none disabled:opacity-40 ${danger ? 'text-danger hover:bg-danger/10' : 'text-fg hover:bg-white/5'}`}
-    >
-      {icon}
-      {children}
-    </button>
+    <Panel className="flex flex-col gap-5 p-6">
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor="args" className="text-xs font-medium text-fg-2">Arguments de lancement supplémentaires</label>
+        <input id="args" className="field mono !text-[13px]" value={s.extraArgs[slug] ?? ''} onChange={(e) => s.setExtraArgs(slug, e.target.value)} placeholder="-windowed" spellCheck={false} />
+        <span className="hint">Ajoutés à ceux du launcher (compte, ticket). Enregistrés sur cet appareil.</span>
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor="dossier" className="text-xs font-medium text-fg-2">Dossier d’installation</label>
+        <input id="dossier" className="field mono !text-[13px]" value={dir} readOnly />
+        <span className="hint">Modifiable dans les paramètres du launcher, pour tous les jeux.</span>
+      </div>
+      <ul className="m-0 list-none p-0">
+        <li className={row}>
+          <div className="flex-1"><div className="font-medium">Vérifier les fichiers</div><div className="text-[13px] text-fg-3">Contrôle chaque fichier et retélécharge ceux qui sont abîmés.</div></div>
+          <Button size="sm" disabled={!st.isInstalled || st.busy || !st.release} onClick={() => void s.install(slug, undefined, true)}>
+            <ShieldCheck size={16} strokeWidth={1.75} /> Vérifier
+          </Button>
+        </li>
+        <li className={row}>
+          <div className="flex-1"><div className="font-medium">Ouvrir le dossier du jeu</div></div>
+          <Button size="sm" disabled={!st.isInstalled} onClick={() => native.openFolder(slug, s.libraryDir).catch((e) => s.notify(String(e), 'error'))}>
+            <FolderOpen size={16} strokeWidth={1.75} /> Ouvrir
+          </Button>
+        </li>
+        <li className={row}>
+          <div className="flex-1"><div className="font-medium">Désinstaller</div><div className="text-[13px] text-fg-3">Supprime les fichiers du jeu de cet appareil.</div></div>
+          {confirm ? (
+            <span role="alert" className="inline-flex items-center gap-2">
+              <Button size="sm" onClick={() => setConfirm(false)}>Annuler</Button>
+              <Button size="sm" variant="danger" onClick={() => { setConfirm(false); void s.uninstall(slug); }}>Désinstaller {st.game.name}</Button>
+            </span>
+          ) : (
+            <Button size="sm" disabled={!st.isInstalled || st.busy || st.running} onClick={() => setConfirm(true)}>
+              <Trash2 size={16} strokeWidth={1.75} /> Désinstaller
+            </Button>
+          )}
+        </li>
+      </ul>
+    </Panel>
   );
 }

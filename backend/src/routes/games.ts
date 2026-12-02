@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { authenticate } from '../auth.js';
 import { HttpError, type Ctx } from '../context.js';
 import { signToken, ticketAudience } from '../crypto.js';
+import { filterReleases } from '../github.js';
 
 export interface GameRow {
   id: string;
@@ -17,6 +18,13 @@ export interface GameRow {
   is_public: boolean;
   published: boolean;
   sort_order: number;
+  genre: string;
+  engine: string;
+  status: 'published' | 'beta' | 'dev' | 'proto';
+  mode: 'solo' | 'coop' | 'local';
+  max_players: number;
+  cover_bg: string;
+  cover_fg: string;
   created_at: Date;
 }
 
@@ -34,6 +42,13 @@ export const gameDto = (g: GameRow) => ({
   isPublic: g.is_public,
   published: g.published,
   sortOrder: g.sort_order,
+  genre: g.genre,
+  engine: g.engine,
+  status: g.status,
+  mode: g.mode,
+  maxPlayers: g.max_players,
+  coverBg: g.cover_bg,
+  coverFg: g.cover_fg,
 });
 
 /** Jeux visibles par un compte : publies et (publics ou accordes). Un admin voit tout. */
@@ -65,7 +80,8 @@ export async function gameRoutes(app: FastifyInstance, ctx: Ctx) {
     return Promise.all(
       games.map(async (g) => ({
         ...gameDto(g),
-        latest: g.github_repo ? await ctx.github.latest(g.github_repo) : null,
+        // Les amis ne voient que le canal stable ; testeurs et admins aussi beta et dev.
+        latest: g.github_repo ? filterReleases(await ctx.github.latest(g.github_repo), account.role) : null,
       })),
     );
   });

@@ -4,7 +4,7 @@ const schema = z.object({
   NODE_ENV: z.string().default('development'),
   PORT: z.coerce.number().default(3000),
   HOST: z.string().default('0.0.0.0'),
-  DATABASE_URL: z.string().default('postgres://postgres:postgres@127.0.0.1:54329/taf'),
+  DATABASE_URL: z.string().default('postgres://postgres:postgres@127.0.0.1:35329/taf'),
   // Cle privee Ed25519 (PEM PKCS8, brut ou encode en base64). Obligatoire en production.
   SIGNING_KEY: z.string().optional(),
   PUBLIC_URL: z.string().default('https://launcher.badyssblilita.fr'),

@@ -124,7 +124,7 @@ async function viewAccounts(root) {
   const rows = accounts.map((a) => h('tr', {},
     h('td', {}, h('strong', { text: a.pseudo })),
     h('td', { class: 'muted', text: a.email }),
-    h('td', {}, h('span', { class: `badge ${a.role === 'admin' ? 'warn' : ''}`, text: a.role === 'admin' ? 'Admin' : 'Joueur' })),
+    h('td', {}, h('span', { class: `badge ${a.role === 'admin' ? 'warn' : ''}`, text: a.role === 'admin' ? 'Admin' : a.role === 'tester' ? 'Testeur' : 'Ami' })),
     h('td', {}, a.disabled ? h('span', { class: 'badge bad', text: 'Désactivé' }) : a.mustChangePassword ? h('span', { class: 'badge warn', text: 'Mot de passe temporaire' }) : h('span', { class: 'badge ok', text: 'Actif' })),
     h('td', { class: 'muted', text: fmtDate(a.lastLoginAt) }),
     h('td', {}, h('div', { class: 'actions' },
@@ -154,7 +154,7 @@ function createAccount(reload) {
     fields: [
       { name: 'pseudo', label: 'Pseudo', placeholder: '3 à 24 caractères' },
       { name: 'email', label: 'E-mail', type: 'email' },
-      { name: 'role', label: 'Rôle', type: 'select', options: [['user', 'Joueur'], ['admin', 'Admin']] },
+      { name: 'role', label: 'Rôle', type: 'select', options: [['user', 'Ami'], ['tester', 'Testeur'], ['admin', 'Admin']] },
       { name: 'password', label: 'Mot de passe (vide = généré)', type: 'text' },
     ],
     onSubmit: async (d) => {
@@ -169,7 +169,7 @@ function editAccount(a, reload) {
     fields: [
       { name: 'pseudo', label: 'Pseudo', value: a.pseudo },
       { name: 'email', label: 'E-mail', type: 'email', value: a.email },
-      { name: 'role', label: 'Rôle', type: 'select', options: [['user', 'Joueur'], ['admin', 'Admin']], value: a.role },
+      { name: 'role', label: 'Rôle', type: 'select', options: [['user', 'Ami'], ['tester', 'Testeur'], ['admin', 'Admin']], value: a.role },
     ],
     onSubmit: async (d) => { await api('PATCH', `/api/admin/accounts/${a.id}`, d); reload(); },
   });
@@ -294,7 +294,7 @@ async function render() {
   const main = h('main', { class: 'main' });
   $app.replaceChildren(h('div', { class: 'shell' },
     h('aside', { class: 'side' },
-      h('div', { class: 'brand' }, h('span', { class: 'dot' }), 'Launcher admin'),
+      h('div', { class: 'brand' }, h('span', { class: 'dot' }), 'Mirador · administration'),
       h('nav', { class: 'nav' }, Object.entries(tabs).map(([k, [label]]) =>
         h('button', { class: k === tab ? 'active' : '', onclick: () => { tab = k; render(); } }, label))),
       h('div', { class: 'who' }, h('span', { text: `Connecté : ${me.pseudo}` }),
@@ -320,7 +320,7 @@ function authCard(title, subtitle, fields, submitLabel, onSubmit) {
 }
 
 function renderLogin() {
-  authCard('Launcher admin', 'Connexion administrateur', [{ label: 'Pseudo ou e-mail', auto: 'username' }, { label: 'Mot de passe', type: 'password', auto: 'current-password' }], 'Se connecter',
+  authCard('Mirador · administration', 'Connexion administrateur', [{ label: 'Pseudo ou e-mail', auto: 'username' }, { label: 'Mot de passe', type: 'password', auto: 'current-password' }], 'Se connecter',
     async ([login, password]) => {
       const j = await api('POST', '/api/auth/login', { login, password }, false);
       if (j.account.role !== 'admin') throw new Error('Réservé aux administrateurs');

@@ -14,6 +14,8 @@ const KEYRING_SERVICE: &str = "fr.badyssblilita.launcher";
 struct AppState {
     installs: Mutex<HashMap<String, Arc<AtomicBool>>>,
     running: Mutex<HashSet<String>>,
+    /// Identifiant du processus de chaque jeu lance (pour l'arreter).
+    pids: Mutex<HashMap<String, u32>>,
 }
 
 #[derive(Serialize)]
@@ -129,9 +131,12 @@ fn launch_game(
     };
     match launch() {
         Ok(mut child) => {
+            state.pids.lock().unwrap().insert(slug.clone(), child.id());
             std::thread::spawn(move || {
                 let _ = child.wait();
-                app.state::<AppState>().running.lock().unwrap().remove(&slug);
+                let st = app.state::<AppState>();
+                st.running.lock().unwrap().remove(&slug);
+                st.pids.lock().unwrap().remove(&slug);
                 let _ = app.emit("game-exited", slug);
             });
             Ok(())
@@ -140,6 +145,21 @@ fn launch_game(
             state.running.lock().unwrap().remove(&slug);
             Err(e)
         }
+    }
+}
+
+/// Arrete le jeu lance par le launcher, avec les processus qu'il a lances (les jeux Unreal en lancent un second).
+#[tauri::command]
+fn stop_game(state: State<'_, AppState>, slug: String) -> Result<(), String> {
+    let pid = state.pids.lock().unwrap().get(&slug).copied().ok_or("Le jeu n'est pas lancé")?;
+    let status = std::process::Command::new("taskkill")
+        .args(["/PID", &pid.to_string(), "/T", "/F"])
+        .status()
+        .map_err(|e| format!("Impossible d'arrêter le jeu : {e}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err("Impossible d'arrêter le jeu".into())
     }
 }
 
@@ -206,6 +226,7 @@ pub fn run() {
             install_game,
             cancel_install,
             launch_game,
+            stop_game,
             uninstall_game,
             open_folder,
             token_save,
